@@ -25,6 +25,7 @@ export class ConstellationRenderer {
   private reticleFromX = -100;
   private reticleFromY = -100;
   private reticleProgress = 1.0;
+  private reticlePopProgress = 1.0;
   private reticleLineIndex = -1;
   private reticleWordIndex = -1;
   private reticleAlpha = 0.0;
@@ -329,10 +330,12 @@ export class ConstellationRenderer {
         this.reticleFromX = activeTarget.x;
         this.reticleFromY = activeTarget.y;
         this.reticleProgress = 1.0;
+        this.reticlePopProgress = this.reducedMotion ? 1.0 : 0.0;
       } else if (isNewWord) {
         this.reticleFromX = this.reticleX;
         this.reticleFromY = this.reticleY;
         this.reticleProgress = 0.0;
+        this.reticlePopProgress = 1.0;
       }
 
       this.reticleLineIndex = activeTarget.lineIndex;
@@ -344,24 +347,39 @@ export class ConstellationRenderer {
         const ease = 1.0 - Math.pow(1.0 - this.reticleProgress, 4);
         this.reticleX = this.reticleFromX + (activeTarget.x - this.reticleFromX) * ease;
         this.reticleY = this.reticleFromY + (activeTarget.y - this.reticleFromY) * ease;
+        if (this.reticleProgress >= 1.0 && !this.reducedMotion) {
+          // Trigger landing pop-up pulse on arrival
+          this.reticlePopProgress = 0.0;
+        }
       } else {
         this.reticleX = activeTarget.x;
         this.reticleY = activeTarget.y;
+      }
+
+      if (this.reticlePopProgress < 1.0 && !this.reducedMotion) {
+        this.reticlePopProgress = Math.min(1.0, this.reticlePopProgress + dt / 0.18);
       }
 
       this.reticleAlpha = 1.0;
     } else {
       this.reticleAlpha = 0.0;
       this.reticleWordIndex = -1;
+      this.reticlePopProgress = 1.0;
     }
 
     if (this.reticleAlpha < 0.02) return;
 
+    const popEase =
+      this.reticlePopProgress < 1.0 ? Math.sin(this.reticlePopProgress * Math.PI) : 0.0;
+    const popScale = 1.0 + popEase * 0.42;
+
     ctx.save();
     ctx.translate(this.reticleX, this.reticleY);
+    ctx.scale(popScale, popScale);
     ctx.globalAlpha = this.reticleAlpha;
 
-    const ringRadius = 30 + (this.reducedMotion ? 0 : Math.sin(time * 3) * 2.2) + this.beat * 4.5;
+    const ringRadius =
+      30 + (this.reducedMotion ? 0 : Math.sin(time * 3) * 2.2) + this.beat * 4.5 + popEase * 8;
     ctx.strokeStyle = this.lightMode
       ? `rgba(${pr}, ${pg}, ${pb}, 0.48)`
       : 'rgba(244, 242, 237, 0.48)';
