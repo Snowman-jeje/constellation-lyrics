@@ -42,6 +42,7 @@ export function ConstellationCanvas({
   const lyricsRef = useRef<LyricsData | null>(lyrics);
   const syncOffsetRef = useRef(syncOffset);
   const reducedRef = useRef(isReduced);
+  const beatRef = useRef(beat);
 
   useEffect(() => {
     lyricsRef.current = lyrics;
@@ -57,6 +58,7 @@ export function ConstellationCanvas({
   }, [isReduced]);
 
   useEffect(() => {
+    beatRef.current = beat;
     rendererRef.current?.setOptions({
       fontScale,
       lightMode,
@@ -192,7 +194,7 @@ export function ConstellationCanvas({
           manager.setLine(null, renderer.width, renderer.height);
         }
 
-        manager.update(adjustedPos, dt, reducedRef.current);
+        manager.update(adjustedPos, dt, reducedRef.current, beatRef.current);
         renderer.render(dt);
       }
 

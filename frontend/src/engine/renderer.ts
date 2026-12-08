@@ -290,8 +290,14 @@ export class ConstellationRenderer {
       ctx.arc(0, 0, starRadius * 0.65, 0, Math.PI * 2);
       ctx.fill();
 
-      const fontSize = Math.round(
-        (w.active ? baseActiveFont : baseInactiveFont) * scale * this.fontScale,
+      const fontSize = Math.min(
+        124,
+        Math.round(
+          (w.active ? baseActiveFont : baseInactiveFont) *
+            scale *
+            w.emphasisScale *
+            this.fontScale,
+        ),
       );
       ctx.font = `400 ${fontSize}px 'Instrument Serif', Georgia, serif`;
       ctx.textAlign = 'center';
@@ -299,8 +305,8 @@ export class ConstellationRenderer {
 
       if (w.active) {
         if (!this.lightMode) {
-          ctx.shadowColor = `rgba(${pr}, ${pg}, ${pb}, 0.78)`;
-          ctx.shadowBlur = 24 * glow;
+          ctx.shadowColor = `rgba(${pr}, ${pg}, ${pb}, 0.82)`;
+          ctx.shadowBlur = 24 * glow * Math.min(1.6, w.emphasisScale);
         }
         ctx.fillStyle = activeInk;
         ctx.fillText(w.word, 0, 28);
