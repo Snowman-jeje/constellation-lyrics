@@ -16,7 +16,14 @@ export interface WordNode {
   active: boolean;
   activeScale: number;
   emphasisScale: number;
+  isEmphasized: boolean;
   glowIntensity: number;
+}
+
+export interface WordRevealEvent {
+  x: number;
+  y: number;
+  emphasized: boolean;
 }
 
 export interface OutgoingWordNode extends WordNode {
@@ -52,6 +59,7 @@ export class ConstellationManager {
   outgoingAlpha = 0.0;
 
   ambientStars: AmbientStar[] = [];
+  private revealedEvents: WordRevealEvent[] = [];
   private layoutWidth = 0;
   private layoutHeight = 0;
   private lastPatternType = -1;
@@ -315,6 +323,7 @@ export class ConstellationManager {
         active: false,
         activeScale: 1.0,
         emphasisScale: 1.0,
+        isEmphasized: false,
         glowIntensity: 0.0,
       });
     }
@@ -388,14 +397,71 @@ export class ConstellationManager {
     this.edges = newEdges;
   }
 
-  private triggerOutgoing(): void {
-    this.outgoingWords = [];
-    this.outgoingEdges = [];
-    this.outgoingAlpha = 0.0;
+  consumeRevealedEvents(): WordRevealEvent[] {
+    if (this.revealedEvents.length === 0) return [];
+    const events = this.revealedEvents;
+    this.revealedEvents = [];
+    return events;
   }
 
-  update(currentPosition: number, _dt: number, reducedMotion = false, beat = 0): void {
+  private triggerOutgoing(): void {
+    const revealed = this.words.filter((w) => w.revealed && w.revealProgress > 0.1);
+    if (revealed.length === 0) {
+      this.outgoingWords = [];
+      this.outgoingEdges = [];
+      this.outgoingAlpha = 0.0;
+      return;
+    }
+
+    const indexMap = new Map<number, number>();
+    this.outgoingWords = revealed.map((w, idx) => {
+      indexMap.set(w.index, idx);
+      const angle = w.phase;
+      return {
+        ...w,
+        vx: Math.cos(angle) * 10,
+        vy: -12 - Math.abs(Math.sin(angle)) * 8,
+      };
+    });
+
+    this.outgoingEdges = [];
+    for (const edge of this.edges) {
+      if (edge.progress <= 0.05) continue;
+      const fromIdx = indexMap.get(edge.from);
+      const toIdx = indexMap.get(edge.to);
+      if (fromIdx !== undefined && toIdx !== undefined) {
+        this.outgoingEdges.push({
+          from: fromIdx,
+          to: toIdx,
+          progress: edge.progress,
+          isFacet: edge.isFacet,
+        });
+      }
+    }
+    this.outgoingAlpha = 1.0;
+  }
+
+  update(currentPosition: number, dt: number, reducedMotion = false, beat = 0): void {
     const time = performance.now() * 0.001;
+
+    if (this.outgoingAlpha > 0) {
+      if (reducedMotion) {
+        this.outgoingAlpha = 0.0;
+        this.outgoingWords = [];
+        this.outgoingEdges = [];
+      } else {
+        this.outgoingAlpha = Math.max(0, this.outgoingAlpha - dt / 0.55);
+        for (const ow of this.outgoingWords) {
+          ow.x += ow.vx * dt;
+          ow.y += ow.vy * dt;
+        }
+        if (this.outgoingAlpha <= 0.01) {
+          this.outgoingAlpha = 0.0;
+          this.outgoingWords = [];
+          this.outgoingEdges = [];
+        }
+      }
+    }
 
     let activeIdx = -1;
     const cadence = this.currentCadence || 2.0;
@@ -423,9 +489,13 @@ export class ConstellationManager {
             const hasElongated = /(.)\1{2,}/i.test(lettersOnly);
             const isStrongBeat = beat >= 0.72;
 
-            w.emphasisScale =
-              isLongNote || hasExclaim || isAllCaps || hasElongated || isStrongBeat ? 1.78 : 1.0;
+            const emphasized =
+              isLongNote || hasExclaim || isAllCaps || hasElongated || isStrongBeat;
+            w.isEmphasized = emphasized;
+            w.emphasisScale = emphasized ? 1.78 : 1.0;
+            this.revealedEvents.push({ x: w.x, y: w.y, emphasized });
           } else {
+            w.isEmphasized = false;
             w.emphasisScale = 1.0;
           }
         }
@@ -433,6 +503,7 @@ export class ConstellationManager {
         // Only un-reveal if seeking backwards by more than 0.75s
         w.revealed = false;
         w.revealProgress = 0.0;
+        w.isEmphasized = false;
         w.emphasisScale = 1.0;
       }
 
