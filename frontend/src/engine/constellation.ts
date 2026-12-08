@@ -394,7 +394,7 @@ export class ConstellationManager {
     this.outgoingAlpha = 0.0;
   }
 
-  update(currentPosition: number, dt: number, reducedMotion = false, beat = 0): void {
+  update(currentPosition: number, _dt: number, reducedMotion = false, beat = 0): void {
     const time = performance.now() * 0.001;
 
     let activeIdx = -1;
@@ -405,12 +405,35 @@ export class ConstellationManager {
       const w = this.words[i];
 
       if (currentPosition >= w.start) {
-        w.revealed = true;
-        w.revealProgress = 1.0;
+        if (!w.revealed) {
+          w.revealed = true;
+          w.revealProgress = 1.0;
+
+          if (!reducedMotion) {
+            const wordDuration = Math.max(0, w.end - w.start);
+            const isLast = i === this.words.length - 1;
+            const isLongNote = isLast
+              ? wordDuration >= 1.35 && wordDuration <= 4.5
+              : wordDuration >= 1.2;
+
+            const trimmed = w.word.trim();
+            const hasExclaim = trimmed.includes('!');
+            const lettersOnly = trimmed.replace(/[^a-zA-Z]/g, '');
+            const isAllCaps = lettersOnly.length >= 2 && lettersOnly === lettersOnly.toUpperCase();
+            const hasElongated = /(.)\1{2,}/i.test(lettersOnly);
+            const isStrongBeat = beat >= 0.72;
+
+            w.emphasisScale =
+              isLongNote || hasExclaim || isAllCaps || hasElongated || isStrongBeat ? 1.78 : 1.0;
+          } else {
+            w.emphasisScale = 1.0;
+          }
+        }
       } else if (currentPosition < w.start - 0.75) {
         // Only un-reveal if seeking backwards by more than 0.75s
         w.revealed = false;
         w.revealProgress = 0.0;
+        w.emphasisScale = 1.0;
       }
 
       if (currentPosition >= w.start && currentPosition <= w.end) {
@@ -444,33 +467,6 @@ export class ConstellationManager {
       w.active = isActive;
       w.activeScale = isActive ? 1.32 : 1.0;
       w.glowIntensity = isActive ? 1.0 : 0.0;
-
-      if (isActive && !reducedMotion) {
-        const wordDuration = Math.max(0, w.end - w.start);
-        const heldSec = Math.max(0, currentPosition - w.start);
-
-        // Long sustained note detection: swells larger as the note is held
-        let holdBoost = 0;
-        if (wordDuration >= 1.05 || heldSec >= 0.45) {
-          const baseHold = wordDuration >= 1.15 ? 0.24 : 0.0;
-          holdBoost = Math.min(0.68, baseHold + Math.max(0, heldSec - 0.22) * 0.48);
-        }
-
-        // Strong beat / vocal impact detection
-        const beatBoost = beat >= 0.52 ? (beat - 0.5) * 0.92 : 0;
-
-        // Lyrical text emphasis (! or ALL CAPS word >= 2 letters)
-        const trimmed = w.word.trim();
-        const hasExclaim = trimmed.includes('!');
-        const lettersOnly = trimmed.replace(/[^a-zA-Z]/g, '');
-        const isAllCaps = lettersOnly.length >= 2 && lettersOnly === lettersOnly.toUpperCase();
-        const textBoost = hasExclaim || isAllCaps ? 0.28 : 0;
-
-        const targetEmphasis = Math.min(1.95, 1.0 + Math.max(holdBoost, beatBoost) + textBoost);
-        w.emphasisScale += (targetEmphasis - w.emphasisScale) * Math.min(1, dt * 12);
-      } else {
-        w.emphasisScale += (1.0 - w.emphasisScale) * Math.min(1, dt * 10);
-      }
     }
 
     for (const edge of this.edges) {
