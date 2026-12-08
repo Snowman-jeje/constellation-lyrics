@@ -512,8 +512,70 @@ fn parse_payload(payload: Option<&LrcLibApiItem>, title: &str, artist: &str) -> 
     }
 }
 
+fn collapse_repeats(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev: Option<char> = None;
+    for c in s.chars() {
+        if prev != Some(c) {
+            out.push(c);
+            prev = Some(c);
+        }
+    }
+    out
+}
+
+fn is_adlib_word(tok: &str) -> bool {
+    let clean: String = tok
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '\'')
+        .collect();
+    if clean.is_empty() {
+        return true;
+    }
+    let collapsed = collapse_repeats(&clean);
+    const ADLIBS: &[&str] = &[
+        "yeah", "yea", "yah", "yuh", "ya", "yo", "ooh", "oh", "aah", "ah", "uh", "ugh",
+        "um", "hm", "mm", "ay", "ey", "hey", "woah", "whoa", "woa", "ha", "haha", "hahaha",
+        "heh", "la", "na", "da", "ba", "sha", "do", "doo", "skrt", "br", "ice", "sh",
+        "bow", "pew", "bom", "boom", "bap", "rah", "grah", "shesh", "sheesh", "duh", "huh",
+        "what", "wait", "ok", "okay", "check", "one", "two", "three", "four", "eh", "aw",
+        "aww", "ow", "oww", "woo", "whoo", "yee", "ye", "mhm", "uhhuh", "nana", "lala",
+    ];
+    ADLIBS.contains(&clean.as_str()) || ADLIBS.contains(&collapsed.as_str())
+}
+
+fn is_adlib_parenthetical(inner: &str) -> bool {
+    let tokens: Vec<&str> = inner
+        .split_whitespace()
+        .map(|t| t.trim_matches(|c: char| !c.is_alphanumeric() && c != '\''))
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.len() <= 1 {
+        return true;
+    }
+    tokens.iter().all(|t| is_adlib_word(t))
+}
+
+fn strip_adlib_parens(text: &str) -> String {
+    static PAREN_SEG_RE: OnceLock<Regex> = OnceLock::new();
+    let re = PAREN_SEG_RE
+        .get_or_init(|| Regex::new(r"([\(（\[])([^\)）\]]*)([\)）\]])([,\s]*)").unwrap());
+    re.replace_all(text, |caps: &regex::Captures| {
+        let open = &caps[1];
+        let inner = &caps[2];
+        let close = &caps[3];
+        let trail = &caps[4];
+        if is_adlib_parenthetical(inner) {
+            " ".to_string()
+        } else {
+            format!("{open}{inner}{close}{trail}")
+        }
+    })
+    .into_owned()
+}
+
 fn parse_lyricsfile_yaml(raw_yaml: &str) -> Vec<LyricLine> {
-    static PAREN_STRIP: OnceLock<Regex> = OnceLock::new();
     static WS_RE: OnceLock<Regex> = OnceLock::new();
 
     let Ok(doc) = serde_yaml::from_str::<LyricsFileDoc>(raw_yaml) else {
@@ -523,14 +585,12 @@ fn parse_lyricsfile_yaml(raw_yaml: &str) -> Vec<LyricLine> {
         return Vec::new();
     };
 
-    let p_re = PAREN_STRIP
-        .get_or_init(|| Regex::new(r"[\(（\[][^\)）\]]*[\)）\]][,\s]*").unwrap());
     let ws_re = WS_RE.get_or_init(|| Regex::new(r"\s+").unwrap());
 
     let mut lines = Vec::new();
     for (idx, raw_line) in raw_lines.into_iter().enumerate() {
         let line_text_raw = raw_line.text.unwrap_or_default();
-        let step1 = p_re.replace_all(line_text_raw.trim(), " ");
+        let step1 = strip_adlib_parens(line_text_raw.trim());
         let clean_line_text = ws_re.replace_all(&step1, " ").trim().to_string();
 
         let start_ms = raw_line.start_ms.unwrap_or(0.0);
@@ -539,31 +599,49 @@ fn parse_lyricsfile_yaml(raw_yaml: &str) -> Vec<LyricLine> {
         let end_sec = end_ms / 1000.0;
 
         let raw_words = raw_line.words.unwrap_or_default();
-        let mut words = Vec::new();
-        let mut in_parens = false;
+        let mut skip_flags = vec![false; raw_words.len()];
+        let mut group_start: Option<usize> = None;
 
         for w_idx in 0..raw_words.len() {
             let w_text = raw_words[w_idx].text.as_deref().unwrap_or("").trim();
-            if w_text.is_empty() {
-                continue;
-            }
             let has_open = w_text.contains('(') || w_text.contains('（') || w_text.contains('[');
             let has_close = w_text.contains(')') || w_text.contains('）') || w_text.contains(']');
+
             if has_open && has_close {
-                continue;
-            } else if has_open {
-                in_parens = true;
-                continue;
-            } else if in_parens {
-                if has_close {
-                    in_parens = false;
+                let inner = w_text.trim_matches(|c: char| {
+                    c == '(' || c == ')' || c == '（' || c == '）' || c == '[' || c == ']' || c == ','
+                });
+                if is_adlib_parenthetical(inner) {
+                    skip_flags[w_idx] = true;
                 }
-                continue;
+                group_start = None;
+            } else if has_open {
+                group_start = Some(w_idx);
             } else if has_close {
+                if let Some(start_idx) = group_start.take() {
+                    let joined: String = (start_idx..=w_idx)
+                        .filter_map(|k| raw_words[k].text.as_deref())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let inner = joined.trim_matches(|c: char| {
+                        c == '(' || c == ')' || c == '（' || c == '）' || c == '[' || c == ']' || c == ','
+                    });
+                    if is_adlib_parenthetical(inner) {
+                        for flag in &mut skip_flags[start_idx..=w_idx] {
+                            *flag = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut words = Vec::new();
+        for w_idx in 0..raw_words.len() {
+            if skip_flags[w_idx] {
                 continue;
             }
-
-            if is_punct_only(w_text) {
+            let w_text = raw_words[w_idx].text.as_deref().unwrap_or("").trim();
+            if w_text.is_empty() || is_punct_only(w_text) {
                 continue;
             }
 
@@ -597,15 +675,12 @@ fn parse_lyricsfile_yaml(raw_yaml: &str) -> Vec<LyricLine> {
 fn parse_lrc(lrc_text: &str) -> (Vec<LyricLine>, bool) {
     static LINE_TAG_RE: OnceLock<Regex> = OnceLock::new();
     static WORD_TAG_RE: OnceLock<Regex> = OnceLock::new();
-    static PAREN_STRIP: OnceLock<Regex> = OnceLock::new();
     static ANGLE_TAG_STRIP: OnceLock<Regex> = OnceLock::new();
     static WS_RE: OnceLock<Regex> = OnceLock::new();
 
     let tag_re = LINE_TAG_RE.get_or_init(|| Regex::new(r"\[(\d+:\d+(?:\.\d+)?)\]").unwrap());
     let word_re =
         WORD_TAG_RE.get_or_init(|| Regex::new(r"<(\d+:\d+(?:\.\d+)?)>\s*([^<]+)").unwrap());
-    let p_re = PAREN_STRIP
-        .get_or_init(|| Regex::new(r"[\(（\[][^\)）\]]*[\)）\]][,\s]*").unwrap());
     let angle_re = ANGLE_TAG_STRIP.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
     let ws_re = WS_RE.get_or_init(|| Regex::new(r"\s+").unwrap());
 
@@ -655,19 +730,11 @@ fn parse_lrc(lrc_text: &str) -> (Vec<LyricLine>, bool) {
     for i in 0..parsed_raw.len().saturating_sub(1) {
         let gap = parsed_raw[i + 1].start_time - parsed_raw[i].start_time;
         if (0.6..=6.5).contains(&gap) {
-            let s1 = p_re.replace_all(&parsed_raw[i].raw_content, " ");
+            let s1 = strip_adlib_parens(&parsed_raw[i].raw_content);
             let s2 = angle_re.replace_all(&s1, "");
             let toks: Vec<&str> = s2
                 .split_whitespace()
-                .filter(|t| {
-                    !t.contains('(')
-                        && !t.contains(')')
-                        && !t.contains('（')
-                        && !t.contains('）')
-                        && !t.contains('[')
-                        && !t.contains(']')
-                        && !is_punct_only(t)
-                })
+                .filter(|t| !is_punct_only(t))
                 .collect();
             if !toks.is_empty() {
                 let syls: usize = toks.iter().map(|t| count_syllables(t)).sum();
@@ -704,7 +771,7 @@ fn parse_lrc(lrc_text: &str) -> (Vec<LyricLine>, bool) {
             4.0
         };
 
-        let s1 = p_re.replace_all(&parsed_raw[i].raw_content, " ");
+        let s1 = strip_adlib_parens(&parsed_raw[i].raw_content);
         let clean_raw = ws_re.replace_all(&s1, " ").trim().to_string();
 
         let tagged_matches: Vec<(String, String)> = word_re
@@ -720,15 +787,7 @@ fn parse_lrc(lrc_text: &str) -> (Vec<LyricLine>, bool) {
             let mut words = Vec::new();
             for w_idx in 0..tagged_matches.len() {
                 let clean_w = tagged_matches[w_idx].1.trim();
-                if clean_w.is_empty()
-                    || clean_w.contains('(')
-                    || clean_w.contains(')')
-                    || clean_w.contains('（')
-                    || clean_w.contains('）')
-                    || clean_w.contains('[')
-                    || clean_w.contains(']')
-                    || is_punct_only(clean_w)
-                {
+                if clean_w.is_empty() || is_punct_only(clean_w) {
                     continue;
                 }
                 let w_start = parse_timestamp(&tagged_matches[w_idx].0);
@@ -764,15 +823,7 @@ fn parse_lrc(lrc_text: &str) -> (Vec<LyricLine>, bool) {
         let clean_text = ws_re.replace_all(&s2, " ").trim().to_string();
         let tokens: Vec<&str> = clean_text
             .split_whitespace()
-            .filter(|t| {
-                !t.contains('(')
-                    && !t.contains(')')
-                    && !t.contains('（')
-                    && !t.contains('）')
-                    && !t.contains('[')
-                    && !t.contains(']')
-                    && !is_punct_only(t)
-            })
+            .filter(|t| !is_punct_only(t))
             .collect();
         if tokens.is_empty() {
             continue;
@@ -880,5 +931,26 @@ fn prune_lyrics_cache(dir: &Path, max_files: usize) {
     let to_remove = files.len() - max_files;
     for (_, path) in files.into_iter().take(to_remove) {
         let _ = fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_selective_adlib_parentheticals() {
+        assert_eq!(
+            strip_adlib_parens("Cold as (ice) yeah (ooh ooh)").split_whitespace().collect::<Vec<_>>().join(" "),
+            "Cold as yeah"
+        );
+        assert_eq!(
+            strip_adlib_parens("Don't go (I can't let you go)").split_whitespace().collect::<Vec<_>>().join(" "),
+            "Don't go (I can't let you go)"
+        );
+        assert_eq!(
+            strip_adlib_parens("Run away (yeah) (running in the dark)").split_whitespace().collect::<Vec<_>>().join(" "),
+            "Run away (running in the dark)"
+        );
     }
 }

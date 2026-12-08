@@ -26,40 +26,81 @@ export interface LyricStyleRendererProps {
 
 export const GOLD_ACCENT: ColorPalette = { r: 214, g: 185, b: 140 };
 
+const ADLIB_WORDS = new Set([
+  'yeah', 'yea', 'yah', 'yuh', 'ya', 'yo', 'ooh', 'oh', 'aah', 'ah', 'uh', 'ugh',
+  'um', 'hm', 'mm', 'ay', 'ey', 'hey', 'woah', 'whoa', 'woa', 'ha', 'haha', 'hahaha',
+  'heh', 'la', 'na', 'da', 'ba', 'sha', 'do', 'doo', 'skrt', 'br', 'ice', 'sh',
+  'bow', 'pew', 'bom', 'boom', 'bap', 'rah', 'grah', 'shesh', 'sheesh', 'duh', 'huh',
+  'what', 'wait', 'ok', 'okay', 'check', 'one', 'two', 'three', 'four', 'eh', 'aw',
+  'aww', 'ow', 'oww', 'woo', 'whoo', 'yee', 'ye', 'mhm', 'uhhuh', 'nana', 'lala',
+]);
+
+function collapseRepeats(s: string): string {
+  return s.replace(/(.)\1+/g, '$1');
+}
+
+function isAdlibWord(tok: string): boolean {
+  const clean = tok.toLowerCase().replace(/[^a-z0-9']/g, '');
+  if (!clean) return true;
+  return ADLIB_WORDS.has(clean) || ADLIB_WORDS.has(collapseRepeats(clean));
+}
+
+export function isAdlibParenthetical(inner: string): boolean {
+  const tokens = inner
+    .split(/\s+/)
+    .map((t) => t.replace(/^[^a-zA-Z0-9']+|[^a-zA-Z0-9']+$/g, ''))
+    .filter(Boolean);
+  if (tokens.length <= 1) return true;
+  return tokens.every((t) => isAdlibWord(t));
+}
+
+export function stripAdlibParens(text: string): string {
+  return text.replace(/([\(（\[])([^\)）\]]*)([\)）\]])([,\s]*)/g, (_m, open, inner, close, trail) => {
+    return isAdlibParenthetical(inner) ? ' ' : `${open}${inner}${close}${trail}`;
+  });
+}
+
 /**
  * Resolves word-level timestamps for a lyric line, synthesizing character-weighted
  * word timings when only line-level LRC timestamps are present.
  */
 export function resolveLineWords(line: LyricLine, nextLineStart?: number): WordTimestamp[] {
   if (line.words && line.words.length > 0) {
-    return line.words.filter(
-      (w) =>
-        w.word &&
-        !w.word.includes('(') &&
-        !w.word.includes(')') &&
-        !w.word.includes('（') &&
-        !w.word.includes('）') &&
-        !w.word.includes('[') &&
-        !w.word.includes(']'),
-    );
+    const raw = line.words.filter((w) => w.word && w.word.trim().length > 0);
+    const skip = new Array<boolean>(raw.length).fill(false);
+    let groupStart: number | null = null;
+
+    for (let i = 0; i < raw.length; i++) {
+      const txt = raw[i].word.trim();
+      const hasOpen = txt.includes('(') || txt.includes('（') || txt.includes('[');
+      const hasClose = txt.includes(')') || txt.includes('）') || txt.includes(']');
+      if (hasOpen && hasClose) {
+        const inner = txt.replace(/^[\(（\[]+|[\)）\],]+$/g, '');
+        if (isAdlibParenthetical(inner)) skip[i] = true;
+        groupStart = null;
+      } else if (hasOpen) {
+        groupStart = i;
+      } else if (hasClose && groupStart !== null) {
+        const joined = raw
+          .slice(groupStart, i + 1)
+          .map((w) => w.word.trim())
+          .join(' ');
+        const inner = joined.replace(/^[\(（\[]+|[\)）\],]+$/g, '');
+        if (isAdlibParenthetical(inner)) {
+          for (let k = groupStart; k <= i; k++) skip[k] = true;
+        }
+        groupStart = null;
+      }
+    }
+
+    return raw.filter((_, idx) => !skip[idx]);
   }
 
-  const sanitizedText = (line.text || '')
-    .replace(/[\(（\[][^\)）\]]*[\)）\]]/g, ' ')
-    .trim();
+  const sanitizedText = stripAdlibParens(line.text || '').trim();
 
   const tokens = sanitizedText
     .split(/\s+/)
-    .filter(
-      (token) =>
-        token.length > 0 &&
-        !token.includes('(') &&
-        !token.includes(')') &&
-        !token.includes('（') &&
-        !token.includes('）') &&
-        !token.includes('[') &&
-        !token.includes(']'),
-    );
+    .filter((token) => token.length > 0);
   if (tokens.length === 0) return [];
 
   const start = Number.isFinite(line.start_time) ? line.start_time : 0;

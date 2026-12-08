@@ -133,11 +133,7 @@ export class ConstellationManager {
     this.triggerOutgoing();
     this.currentLineIndex = lineData.line_index;
 
-    const filtered = resolvedWords.filter((w) => {
-      const txt = (w.word || '').trim();
-      return txt && !txt.includes('(') && !txt.includes(')');
-    });
-    const rawWords = filtered.length > 0 ? filtered : resolvedWords.filter((w) => w.word.trim());
+    const rawWords = resolvedWords.filter((w) => (w.word || '').trim().length > 0);
     const count = rawWords.length;
 
     const lineStart = lineData.start_time || 0;
