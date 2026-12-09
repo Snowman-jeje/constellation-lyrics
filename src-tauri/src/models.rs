@@ -420,7 +420,7 @@ impl AppSettings {
         );
         self.lyrics.backdrop = allow_or_default(
             &self.lyrics.backdrop,
-            &["black", "white", "cover", "aura", "live"],
+            &["black", "white", "cover", "aura"],
             "aura",
         );
         self.lyrics.motion = allow_or_default(

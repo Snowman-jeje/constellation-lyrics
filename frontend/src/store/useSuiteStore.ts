@@ -54,8 +54,6 @@ export interface SuiteContextValue {
   setSettingsOpen: (open: boolean) => void;
   mixerOpen: boolean;
   setMixerOpen: (open: boolean) => void;
-  lockOpen: boolean;
-  setLockOpen: (open: boolean) => void;
   windowRoute: WindowRouteKind;
 }
 
@@ -95,7 +93,6 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mixerOpen, setMixerOpen] = useState(false);
-  const [lockOpen, setLockOpen] = useState(false);
 
   const windowRoute = useMemo(() => getWindowRoute(), []);
   const saveTimerRef = useRef<number | null>(null);
@@ -254,11 +251,7 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
             ? mergeSettings(updater(prev))
             : mergeSettings({
                 lyrics: updater.lyrics ? { ...prev.lyrics, ...updater.lyrics } : prev.lyrics,
-                live: updater.live ? { ...prev.live, ...updater.live } : prev.live,
-                glow: updater.glow ? { ...prev.glow, ...updater.glow } : prev.glow,
-                island: updater.island ? { ...prev.island, ...updater.island } : prev.island,
                 desktop: updater.desktop ? { ...prev.desktop, ...updater.desktop } : prev.desktop,
-                lock: updater.lock ? { ...prev.lock, ...updater.lock } : prev.lock,
                 utilities: updater.utilities
                   ? { ...prev.utilities, ...updater.utilities }
                   : prev.utilities,
@@ -320,8 +313,6 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
       setSettingsOpen,
       mixerOpen,
       setMixerOpen,
-      lockOpen,
-      setLockOpen,
       windowRoute,
     }),
     [
@@ -337,7 +328,6 @@ export function SuiteProvider({ children }: { children: ReactNode }) {
       pushToast,
       settingsOpen,
       mixerOpen,
-      lockOpen,
       windowRoute,
     ],
   );

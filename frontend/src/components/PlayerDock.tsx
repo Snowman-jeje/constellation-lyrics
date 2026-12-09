@@ -4,7 +4,6 @@ import {
   CornersIn,
   CornersOut,
   GearSix,
-  LockSimple,
   MusicNote,
   Pause,
   Play,
@@ -34,7 +33,6 @@ interface PlayerDockProps {
   onResetOffset?: () => void;
   onCycleLyricsStyle: () => void;
   onOpenMixer: () => void;
-  onOpenLock: () => void;
   onOpenSettings: () => void;
   onToggleFullscreen: () => void;
   onMouseEnter: () => void;
@@ -64,7 +62,6 @@ export function PlayerDock({
   onResetOffset,
   onCycleLyricsStyle,
   onOpenMixer,
-  onOpenLock,
   onOpenSettings,
   onToggleFullscreen,
   onMouseEnter,
@@ -212,15 +209,6 @@ export function PlayerDock({
               className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8A82] transition-colors hover:bg-white/[0.08] hover:text-[#F4F2ED]"
             >
               <SlidersHorizontal size={15} weight="light" />
-            </button>
-            <button
-              type="button"
-              onClick={onOpenLock}
-              title="Lock Mode (Ctrl+Shift+L)"
-              aria-label="Lock Mode"
-              className="flex h-7 w-7 items-center justify-center rounded-full text-[#8E8A82] transition-colors hover:bg-white/[0.08] hover:text-[#F4F2ED]"
-            >
-              <LockSimple size={15} weight="light" />
             </button>
             <button
               type="button"

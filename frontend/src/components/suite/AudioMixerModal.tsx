@@ -21,7 +21,7 @@ interface AudioMixerModalProps {
 }
 
 export function AudioMixerModal({ open, onClose, palette }: AudioMixerModalProps) {
-  const { capabilities, settings, pushToast } = useSuiteStore();
+  const { capabilities, pushToast } = useSuiteStore();
   const reducedMotion = useReducedMotion();
   const accent = getCalibratedAccent(palette);
 
@@ -113,7 +113,7 @@ export function AudioMixerModal({ open, onClose, palette }: AudioMixerModalProps
                       Audio Mixer
                     </h2>
                     <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8E8A82]">
-                      {settings.island.timerDuckAudio ? 'Ducking Armed' : 'Per-Session Level'}
+                      Per-Session Level
                     </p>
                   </div>
                 </div>

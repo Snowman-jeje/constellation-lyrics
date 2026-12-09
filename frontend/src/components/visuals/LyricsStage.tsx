@@ -254,7 +254,7 @@ export function LyricsStage({
           lightMode={isLightBackdrop}
           beat={beat}
           reducedMotion={reducedMotion}
-          showAmbientGlow={backdrop !== 'live' && backdrop !== 'white'}
+          showAmbientGlow={backdrop !== 'white'}
           positionMode="absolute"
         />
       )}

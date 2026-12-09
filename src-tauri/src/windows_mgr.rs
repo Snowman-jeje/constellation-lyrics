@@ -98,15 +98,12 @@ pub fn toggle_overlay_window(
 }
 
 pub fn sync_overlays_with_settings(app: &AppHandle, settings: &AppSettings) {
-    let _ = toggle_overlay_window(app, "island", Some(settings.island.enabled), settings);
-    let _ = toggle_overlay_window(app, "clock", Some(settings.desktop.clock_enabled), settings);
     let _ = toggle_overlay_window(
         app,
         "turntable",
         Some(settings.desktop.turntable_enabled),
         settings,
     );
-    let _ = toggle_overlay_window(app, "glow", Some(settings.glow.overlay_window), settings);
 }
 
 fn create_overlay_window(

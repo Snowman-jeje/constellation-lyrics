@@ -10,11 +10,7 @@ import { DEFAULT_SETTINGS } from '../types/suite';
 
 const VALID_ROUTES = new Set<WindowRouteKind>([
   'main',
-  'island',
-  'clock',
   'turntable',
-  'glow',
-  'lock',
 ]);
 
 export function isTauriRuntime(): boolean {
@@ -131,19 +127,17 @@ export function detectBrowserCapabilities(): PlatformCapabilities {
 export function mergeSettings(partial?: Partial<AppSettings> | null): AppSettings {
   if (!partial) return structuredClone(DEFAULT_SETTINGS);
   const rawStyle = (partial.lyrics as { style?: string } | undefined)?.style;
+  const rawBackdrop = (partial.lyrics as { backdrop?: string } | undefined)?.backdrop;
   const migratedLyrics = partial.lyrics
     ? {
         ...partial.lyrics,
         style: rawStyle === 'terminal' ? ('depth3d' as const) : partial.lyrics.style,
+        backdrop: rawBackdrop === 'live' ? ('aura' as const) : partial.lyrics.backdrop,
       }
     : {};
   return {
     lyrics: { ...DEFAULT_SETTINGS.lyrics, ...migratedLyrics },
-    live: { ...DEFAULT_SETTINGS.live, ...(partial.live ?? {}) },
-    glow: { ...DEFAULT_SETTINGS.glow, ...(partial.glow ?? {}) },
-    island: { ...DEFAULT_SETTINGS.island, ...(partial.island ?? {}) },
     desktop: { ...DEFAULT_SETTINGS.desktop, ...(partial.desktop ?? {}) },
-    lock: { ...DEFAULT_SETTINGS.lock, ...(partial.lock ?? {}) },
     utilities: { ...DEFAULT_SETTINGS.utilities, ...(partial.utilities ?? {}) },
   };
 }

@@ -7,12 +7,10 @@ import {
 import { toSafeCssUrl } from '../store/tauriBridge';
 import type { ColorPalette } from '../types/music';
 import type {
-  LiveSceneKind,
   LyricsBackdrop,
   LyricsMotion,
   WallpaperWeatherKind,
 } from '../types/suite';
-import { LiveSceneCanvas } from './visuals/LiveSceneCanvas';
 import { WallpaperWeather } from './visuals/WallpaperWeather';
 
 export interface AlbumBackdropProps {
@@ -20,16 +18,12 @@ export interface AlbumBackdropProps {
   palette: ColorPalette;
   backdrop: LyricsBackdrop;
   motionMode: LyricsMotion;
-  liveScene: LiveSceneKind;
-  liveReaction: number;
-  liveSpeed: number;
   beat: number;
   bass: number;
   parallaxEnabled?: boolean;
   parallaxAmount?: number;
   weatherKind?: WallpaperWeatherKind;
   blurOverride?: number;
-  paused?: boolean;
 }
 
 export function AlbumBackdrop({
@@ -37,16 +31,12 @@ export function AlbumBackdrop({
   palette,
   backdrop,
   motionMode,
-  liveScene,
-  liveReaction,
-  liveSpeed,
   beat,
   bass,
   parallaxEnabled = true,
   parallaxAmount = 0.5,
   weatherKind = 'none',
   blurOverride,
-  paused = false,
 }: AlbumBackdropProps) {
   const [prevSrc, setPrevSrc] = useState<string>('');
   const [currSrc, setCurrSrc] = useState<string>('');
@@ -257,20 +247,6 @@ export function AlbumBackdrop({
               }}
             />
           </>
-        )}
-
-        {backdrop === 'live' && (
-          <LiveSceneCanvas
-            scene={liveScene}
-            palette={palette}
-            secondaryPalette={secondary}
-            reaction={liveReaction}
-            speed={isStanding ? Math.min(0.15, liveSpeed) : liveSpeed}
-            beat={safeBeat}
-            bass={safeBass}
-            reducedMotion={reducedMotion}
-            paused={paused}
-          />
         )}
       </div>
 

@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { AlbumBackdrop } from './components/AlbumBackdrop';
-import { BorderAura } from './components/BorderAura';
 import { StatusHud, ToastContainer } from './components/BoundaryStates';
 import { PlayerDock } from './components/PlayerDock';
 import { AudioMixerModal } from './components/suite/AudioMixerModal';
-import { DesktopClock } from './components/suite/DesktopClock';
 import { DesktopTurntable } from './components/suite/DesktopTurntable';
-import { DynamicIsland } from './components/suite/DynamicIsland';
-import { LockScreenMode } from './components/suite/LockScreenMode';
 import { LuxurySettingsHub } from './components/suite/LuxurySettingsHub';
 import { MirrorWidget } from './components/suite/MirrorWidget';
 import { TypingBuddy } from './components/suite/TypingBuddy';
@@ -46,8 +42,6 @@ export default function App() {
     setSettingsOpen,
     mixerOpen,
     setMixerOpen,
-    lockOpen,
-    setLockOpen,
     windowRoute,
   } = useSuiteStore();
 
@@ -63,17 +57,14 @@ export default function App() {
     retryConnection,
     mediaControl,
     persistTrackOffset,
-  } = useMusicStream(windowRoute !== 'clock');
+  } = useMusicStream(true);
 
   const { getPosition, displayPosition, seekOptimistic } = useClockSync(track, lastUpdateAt);
 
   const isPlaying = track?.status === 'Playing';
   const beatActive =
-    windowRoute !== 'clock' &&
     settings.utilities.performanceMode !== 'eco' &&
-    (windowRoute === 'glow'
-      ? settings.glow.enabled && settings.glow.motion === 'music'
-      : isPlaying || settings.glow.enabled || settings.lyrics.backdrop === 'live');
+    isPlaying;
   const beatFrame = useBeatStream(beatActive);
 
   const keySounds = useKeySounds({
@@ -102,11 +93,7 @@ export default function App() {
 
   // Ensure transparent document root for standalone Tauri overlay windows
   useEffect(() => {
-    const isTransparentOverlay =
-      windowRoute === 'island' ||
-      windowRoute === 'clock' ||
-      windowRoute === 'turntable' ||
-      windowRoute === 'glow';
+    const isTransparentOverlay = windowRoute === 'turntable';
 
     const rootEl = document.getElementById('root');
     if (isTransparentOverlay) {
@@ -201,30 +188,6 @@ export default function App() {
     };
   }, [windowRoute, scheduleHideDock]);
 
-  // Idle auto-lock timer
-  useEffect(() => {
-    if (windowRoute !== 'main' || settings.lock.idleMinutes <= 0) return;
-    let timer = 0;
-
-    const arm = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (!settingsOpen && !mixerOpen) {
-          setLockOpen(true);
-        }
-      }, settings.lock.idleMinutes * 60_000);
-    };
-
-    arm();
-    window.addEventListener('mousemove', arm, { passive: true });
-    window.addEventListener('keydown', arm, { passive: true });
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('mousemove', arm);
-      window.removeEventListener('keydown', arm);
-    };
-  }, [windowRoute, settings.lock.idleMinutes, settingsOpen, mixerOpen, setLockOpen]);
-
   // Fullscreen listener
   useEffect(() => {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -302,14 +265,6 @@ export default function App() {
     pushToast(`Lyrics style: ${next}`, 'info');
   }, [settings.lyrics.style, updateSection, pushToast]);
 
-  const handleDismissLock = useCallback(() => {
-    if (windowRoute === 'lock' && isTauriRuntime()) {
-      void safeInvoke('close_overlay_window', { label: 'lock' });
-      return;
-    }
-    setLockOpen(false);
-  }, [windowRoute, setLockOpen]);
-
   // Global keyboard shortcuts for main route
   useEffect(() => {
     if (windowRoute !== 'main') return;
@@ -321,17 +276,7 @@ export default function App() {
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyL') {
-        e.preventDefault();
-        setLockOpen(!lockOpen);
-        return;
-      }
-
       if (e.key === 'Escape') {
-        if (lockOpen) {
-          setLockOpen(false);
-          return;
-        }
         if (mixerOpen) {
           setMixerOpen(false);
           return;
@@ -375,10 +320,8 @@ export default function App() {
     windowRoute,
     settingsOpen,
     mixerOpen,
-    lockOpen,
     setSettingsOpen,
     setMixerOpen,
-    setLockOpen,
     handlePlayPause,
     handleNext,
     handlePrev,
@@ -386,35 +329,7 @@ export default function App() {
     handleOffsetChange,
   ]);
 
-  // Standalone multi-window routes for Tauri overlay windows
-  if (windowRoute === 'island') {
-    return (
-      <div className="h-screen w-screen overflow-hidden bg-transparent">
-        <DynamicIsland
-          standalone
-          track={track}
-          artUrl={artUrl}
-          palette={palette}
-          displayPosition={displayPosition}
-          beat={beatFrame}
-          onPlayPause={handlePlayPause}
-          onPrev={handlePrev}
-          onNext={handleNext}
-          onSeek={handleSeek}
-        />
-        <ToastContainer toasts={toasts} />
-      </div>
-    );
-  }
-
-  if (windowRoute === 'clock') {
-    return (
-      <div className="h-screen w-screen overflow-hidden bg-transparent">
-        <DesktopClock standalone palette={palette} />
-      </div>
-    );
-  }
-
+  // Standalone multi-window route for Tauri turntable overlay window
   if (windowRoute === 'turntable') {
     return (
       <div className="h-screen w-screen overflow-hidden bg-transparent">
@@ -432,51 +347,6 @@ export default function App() {
     );
   }
 
-  if (windowRoute === 'glow') {
-    return (
-      <div className="pointer-events-none h-screen w-screen overflow-hidden bg-transparent">
-        <BorderAura
-          palette={palette}
-          isPlaying={isPlaying}
-          enabled={settings.glow.enabled}
-          style={settings.glow.style}
-          motion={settings.glow.motion}
-          thickness={settings.glow.thickness}
-          brightness={settings.glow.brightness}
-          ownColors={settings.glow.ownColors}
-          colorFirst={settings.glow.colorFirst}
-          colorSecond={settings.glow.colorSecond}
-          beat={beatFrame.beat}
-          bass={beatFrame.bass}
-        />
-      </div>
-    );
-  }
-
-  if (windowRoute === 'lock') {
-    return (
-      <div className="h-screen w-screen overflow-hidden bg-[#070709]">
-        <LockScreenMode
-          open
-          standalone
-          track={track}
-          artUrl={artUrl}
-          lyrics={lyrics}
-          lyricsLoading={lyricsLoading}
-          palette={palette}
-          getPosition={getPosition}
-          beat={beatFrame}
-          onPlayPause={handlePlayPause}
-          onPrev={handlePrev}
-          onNext={handleNext}
-          onLineClick={handleSeek}
-          onDismiss={handleDismissLock}
-        />
-        <ToastContainer toasts={toasts} />
-      </div>
-    );
-  }
-
   // Main Atelier Stage
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#070709]">
@@ -485,58 +355,35 @@ export default function App() {
         palette={palette}
         backdrop={settings.lyrics.backdrop}
         motionMode={settings.lyrics.motion}
-        liveScene={settings.live.scene}
-        liveReaction={settings.live.reaction}
-        liveSpeed={settings.live.speed}
         beat={beatFrame.beat}
         bass={beatFrame.bass}
         parallaxEnabled={settings.desktop.wallpaperParallax}
         parallaxAmount={settings.desktop.wallpaperParallaxAmount}
         weatherKind={settings.desktop.wallpaperWeather}
-        paused={lockOpen}
       />
 
-      {!lockOpen && settings.glow.enabled && (
-        <BorderAura
-          palette={palette}
-          isPlaying={isPlaying}
-          enabled={settings.glow.enabled}
-          style={settings.glow.style}
-          motion={settings.glow.motion}
-          thickness={settings.glow.thickness}
-          brightness={settings.glow.brightness}
-          ownColors={settings.glow.ownColors}
-          colorFirst={settings.glow.colorFirst}
-          colorSecond={settings.glow.colorSecond}
-          beat={beatFrame.beat}
-          bass={beatFrame.bass}
-        />
-      )}
-
-      {!lockOpen && (
-        <LyricsStage
-          lyrics={lyrics}
-          lyricsLoading={lyricsLoading}
-          getPosition={getPosition}
-          syncOffset={trackOffset}
-          isPlaying={isPlaying}
-          palette={palette}
-          artUrl={artUrl}
-          styleKind={settings.lyrics.style}
-          backdrop={settings.lyrics.backdrop}
-          motionMode={settings.lyrics.motion}
-          scatter={settings.lyrics.scatter}
-          tilt={settings.lyrics.tilt}
-          bulge={settings.lyrics.bulge}
-          coverInWords={settings.lyrics.coverInWords}
-          fontScale={settings.lyrics.fontScale}
-          beat={beatFrame.beat}
-          bass={beatFrame.bass}
-          trackTitle={track?.title}
-          trackArtist={track?.artist}
-          onLineClick={(sec) => handleSeek(Math.max(0, sec - trackOffset))}
-        />
-      )}
+      <LyricsStage
+        lyrics={lyrics}
+        lyricsLoading={lyricsLoading}
+        getPosition={getPosition}
+        syncOffset={trackOffset}
+        isPlaying={isPlaying}
+        palette={palette}
+        artUrl={artUrl}
+        styleKind={settings.lyrics.style}
+        backdrop={settings.lyrics.backdrop}
+        motionMode={settings.lyrics.motion}
+        scatter={settings.lyrics.scatter}
+        tilt={settings.lyrics.tilt}
+        bulge={settings.lyrics.bulge}
+        coverInWords={settings.lyrics.coverInWords}
+        fontScale={settings.lyrics.fontScale}
+        beat={beatFrame.beat}
+        bass={beatFrame.bass}
+        trackTitle={track?.title}
+        trackArtist={track?.artist}
+        onLineClick={(sec) => handleSeek(Math.max(0, sec - trackOffset))}
+      />
 
       <VerticalSidebar track={track} palette={palette} />
 
@@ -546,29 +393,9 @@ export default function App() {
         track={track}
         lyrics={lyrics}
         onRetry={retryConnection}
-        hideAmbientPill={settings.island.enabled && settings.island.mode !== 'closed'}
       />
 
-      {/* In-app widgets render in browser preview; Tauri spawns dedicated transparent overlay windows */}
-      {!isTauriRuntime() && settings.island.enabled && (
-        <DynamicIsland
-          track={track}
-          artUrl={artUrl}
-          palette={palette}
-          displayPosition={displayPosition}
-          beat={beatFrame}
-          isFullscreen={isFullscreen}
-          onPlayPause={handlePlayPause}
-          onPrev={handlePrev}
-          onNext={handleNext}
-          onSeek={handleSeek}
-        />
-      )}
-
       <AnimatePresence>
-        {!isTauriRuntime() && settings.desktop.clockEnabled && (
-          <DesktopClock key="desktop-clock" palette={palette} />
-        )}
         {!isTauriRuntime() && settings.desktop.turntableEnabled && (
           <DesktopTurntable
             key="desktop-turntable"
@@ -595,7 +422,7 @@ export default function App() {
       </AnimatePresence>
 
       <PlayerDock
-        visible={dockVisible && !lockOpen && !settingsOpen && !mixerOpen}
+        visible={dockVisible && !settingsOpen && !mixerOpen}
         track={track}
         palette={palette}
         displayPosition={displayPosition}
@@ -610,7 +437,6 @@ export default function App() {
         onResetOffset={handleResetOffset}
         onCycleLyricsStyle={handleCycleLyricsStyle}
         onOpenMixer={() => setMixerOpen(true)}
-        onOpenLock={() => setLockOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onToggleFullscreen={toggleFullscreen}
         onMouseEnter={handleDockEnter}
@@ -625,29 +451,12 @@ export default function App() {
           setSettingsOpen(false);
           setMixerOpen(true);
         }}
-        onLaunchLock={() => setLockOpen(true)}
       />
 
       <AudioMixerModal
         open={mixerOpen}
         onClose={() => setMixerOpen(false)}
         palette={palette}
-      />
-
-      <LockScreenMode
-        open={lockOpen}
-        track={track}
-        artUrl={artUrl}
-        lyrics={lyrics}
-        lyricsLoading={lyricsLoading}
-        palette={palette}
-        getPosition={getPosition}
-        beat={beatFrame}
-        onPlayPause={handlePlayPause}
-        onPrev={handlePrev}
-        onNext={handleNext}
-        onLineClick={(sec) => handleSeek(Math.max(0, sec - trackOffset))}
-        onDismiss={handleDismissLock}
       />
 
       <ToastContainer toasts={toasts} />
